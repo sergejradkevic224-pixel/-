@@ -1,0 +1,9 @@
+{
+  "checkIntervalSec": 10,
+  "timeoutSec": 3,
+  "services": [
+    { "id": "portal",  "name": "Портал (тестовый)",  "url": "/svc/portal/" },
+    { "id": "api",     "name": "API (тестовый)",     "url": "/svc/api/" },
+    { "id": "reports", "name": "Отчёты (тестовый, отвечает 500)", "url": "/svc/reports/" }
+  ]
+}

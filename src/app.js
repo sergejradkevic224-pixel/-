@@ -1,7 +1,36 @@
 /**
- * Мониторинг доступности сервисов — точка входа (день 4: каркас, роутинг).
- * Модули: config (5), monitor (6), journal (7), notify (8), report (9), ui (10).
+ * Мониторинг доступности сервисов — точка входа.
+ * День 4: каркас, роутинг. День 5: чтение config.json, карточки сервисов.
+ * Модули далее: monitor (6), journal (7), notify (8), report (9), ui (10).
  */
+import { loadConfig } from './config.js';
+
+/** Рисует карточки сервисов из конфигурации (статус — «не проверен»). */
+async function initDashboard() {
+  const grid = document.getElementById('service-grid');
+  try {
+    const cfg = await loadConfig();
+    grid.innerHTML = '';
+    for (const s of cfg.services) {
+      const card = document.createElement('div');
+      card.className = 'service-card service-card--unknown';
+      card.dataset.id = s.id;
+      card.innerHTML =
+        '<div class="service-card__name"></div>' +
+        '<div class="service-card__status">не проверен</div>' +
+        '<div class="service-card__time">последняя проверка: —</div>';
+      card.querySelector('.service-card__name').textContent = s.name;
+      grid.appendChild(card);
+    }
+  } catch (e) {
+    // N6: ошибка конфигурации не роняет страницу
+    grid.innerHTML = '';
+    const p = document.createElement('p');
+    p.className = 'empty-state';
+    p.textContent = `Ошибка конфигурации: ${e.message}`;
+    grid.appendChild(p);
+  }
+}
 
 const VIEWS = ['dashboard', 'journal', 'report'];
 
@@ -38,5 +67,6 @@ function initClock() {
 document.addEventListener('DOMContentLoaded', () => {
   initRouter();
   initClock();
-  // TODO (дни 5–10): загрузка config.json, опрос, журнал, уведомления, отчёт
+  initDashboard();
+  // TODO (дни 6–10): опрос по расписанию, журнал, уведомления, отчёт, UI
 });

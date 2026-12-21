@@ -1,0 +1,11 @@
+{
+  "name": "service-monitor",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Модуль мониторинга доступности сервисов (задание №27)",
+  "scripts": {
+    "start": "node scripts/dev/webserver.js",
+    "test": "node --test tests/"
+  }
+}
