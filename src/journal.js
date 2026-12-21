@@ -14,6 +14,10 @@
 let seq = 0;
 const uid = () => `inc-${Date.now().toString(36)}-${++seq}`;
 
+/** Ограничение истории (защита памяти/квоты хранилища). */
+const MAX_CHECKS = 3000;
+const MAX_INCIDENTS = 1000;
+
 /** Валидация инцидента (доменное правило). Бросает Error при нарушении. */
 export function validateIncident(inc) {
   if (!inc || typeof inc !== 'object') throw new Error('инцидент: не объект');
@@ -78,6 +82,71 @@ export function createJournal(hooks = {}) {
       if (prev !== 'down' && r.state === 'down') startIncident(r.id, ts);
       else if (prev === 'down' && r.state === 'up') closeIncident(r.id, ts);
     }
+    if (checks.length > MAX_CHECKS) checks.splice(0, checks.length - MAX_CHECKS);
+    if (incidents.size > MAX_INCIDENTS) {
+      const closed = [...incidents.values()]
+        .filter((i) => i.endAt !== null)
+        .sort((a, b) => +a.endAt - +b.endAt);
+      for (const i of closed.slice(0, incidents.size - MAX_INCIDENTS)) {
+        incidents.delete(i.id);
+      }
+    }
+  }
+
+  /** Экспорт для слоя данных: даты → метки мс (JSON-дружелюбно). */
+  function exportState() {
+    return {
+      incidents: [...incidents.values()].map((i) => ({
+        ...i, startAt: +i.startAt, endAt: i.endAt === null ? null : +i.endAt,
+      })),
+      checks: checks.map((c) => ({ ...c, at: +c.at })),
+      lastState: Object.fromEntries(lastState),
+    };
+  }
+
+  /**
+   * Восстановление из слоя данных (день 8). Некорректные записи
+   * пропускаются; открытый инцидент без состояния down отбрасывается
+   * (инвариант). Возвращает отчёт {incidents, checks, skipped}.
+   */
+  function restoreState(state) {
+    const rep = { incidents: 0, checks: 0, skipped: 0 };
+    lastState.clear();
+    for (const [k, v] of Object.entries(state.lastState || {})) {
+      if (v === 'up' || v === 'down') lastState.set(k, v);
+    }
+    incidents.clear();
+    openByService.clear();
+    for (const raw of state.incidents || []) {
+      try {
+        const inc = {
+          ...raw,
+          startAt: new Date(+raw.startAt),
+          endAt: raw.endAt === null || raw.endAt === undefined ? null : new Date(+raw.endAt),
+        };
+        validateIncident(inc);
+        if (inc.endAt === null) {
+          if (lastState.get(inc.serviceId) !== 'down' || openByService.has(inc.serviceId)) {
+            rep.skipped++; continue; // несовместимо с инвариантами
+          }
+          openByService.set(inc.serviceId, inc.id);
+        }
+        incidents.set(inc.id, inc);
+        rep.incidents++;
+      } catch { rep.skipped++; }
+    }
+    checks.length = 0;
+    for (const c of state.checks || []) {
+      try {
+        if (!c.id || !Number.isFinite(+c.at) || (c.state !== 'up' && c.state !== 'down'))
+          throw new Error('схема CheckResult');
+        checks.push({ id: c.id, at: new Date(+c.at), state: c.state, detail: String(c.detail ?? '') });
+        rep.checks++;
+      } catch { rep.skipped++; }
+    }
+    checks.sort((a, b) => +a.at - +b.at);
+    if (checks.length > MAX_CHECKS) checks.splice(0, checks.length - MAX_CHECKS);
+    return rep;
   }
 
   /** Read: список инцидентов с фильтрами (сервис, период, открытость). */
@@ -127,7 +196,7 @@ export function createJournal(hooks = {}) {
   return {
     applyResults, startIncident, closeIncident,
     listIncidents, getIncident, removeIncident,
-    listChecks, computeStats,
+    listChecks, computeStats, exportState, restoreState,
     getState: (serviceId) => lastState.get(serviceId) ?? null,
     isOpen: (serviceId) => openByService.has(serviceId),
   };

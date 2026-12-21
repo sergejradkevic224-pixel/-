@@ -6,11 +6,20 @@
 import { loadConfig } from './config.js';
 import { createMonitor } from './monitor.js';
 import { createJournal } from './journal.js';
+import { loadState, saveState } from './storage.js';
 
 let monitor = null;
 /** Ядро: журнал инцидентов и история проверок (день 7). */
 const journal = createJournal();
 window.__journal = journal; // доступ из консоли для ручного чек-листа
+
+// Слой данных (день 8): восстановление состояния после перезагрузки
+const savedState = loadState();
+if (savedState) {
+  const rep = journal.restoreState(savedState);
+  console.info(`[storage] восстановлено: инцидентов ${rep.incidents}, ` +
+    `проверок ${rep.checks}, пропущено ${rep.skipped}`);
+}
 
 /** Отрисовка результатов опроса: карточки, время, сводная пилюля (M3). */
 function renderResults(results, ts) {
@@ -55,10 +64,12 @@ async function initDashboard() {
       card.querySelector('.service-card__name').textContent = s.name;
       grid.appendChild(card);
     }
-    // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4)
+    // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4);
+    // после каждого опроса состояние сохраняется слоем данных (день 8)
     monitor = createMonitor(cfg, {
       onTick: (results, ts) => {
         journal.applyResults(results, ts);
+        saveState(journal.exportState());
         renderResults(results, ts);
       },
     });
