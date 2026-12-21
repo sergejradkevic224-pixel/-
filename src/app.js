@@ -1,16 +1,27 @@
 /**
  * Мониторинг доступности сервисов — точка входа.
- * День 4: каркас, роутинг. День 5: config.json. День 6: опрос и статусы.
- * Модули далее: journal (7), notify (8), report (9), ui (10).
+ * Дни 4–8: каркас, config, опрос, ядро, данные. День 9: UI-слой
+ * (журнал, отчёт, валидация форм) и уведомления M5.
  */
 import { loadConfig } from './config.js';
 import { createMonitor } from './monitor.js';
 import { createJournal } from './journal.js';
 import { loadState, saveState } from './storage.js';
+import { createNotify } from './notify.js';
+import {
+  renderJournal, renderReport, validatePeriod, buildCSV, downloadCSV,
+} from './ui.js';
 
 let monitor = null;
-/** Ядро: журнал инцидентов и история проверок (день 7). */
-const journal = createJournal();
+let serviceNames = {};   // id → имя для журнала/отчёта
+let lastReportPeriod = null;
+
+const notify = createNotify();
+/** Ядро: журнал инцидентов и история проверок (дни 7–8). */
+const journal = createJournal({
+  onIncidentStart: () => notify.incidentStart(), // M5: звук при down
+  onIncidentEnd: () => notify.incidentEnd(),
+});
 window.__journal = journal; // доступ из консоли для ручного чек-листа
 
 // Слой данных (день 8): восстановление состояния после перезагрузки
@@ -47,6 +58,64 @@ function renderResults(results, ts) {
   }
 }
 
+/** Привязка UI-форм к ядру (день 9): фильтры журнала, отчёт, CSV. */
+function bindUi(cfg) {
+  serviceNames = Object.fromEntries(cfg.services.map((s) => [s.id, s.name]));
+
+  // Фильтры журнала (S3): сервис + период
+  const sel = document.getElementById('filter-service');
+  sel.innerHTML = '';
+  const optAll = document.createElement('option');
+  optAll.value = '';
+  optAll.textContent = 'все сервисы';
+  sel.appendChild(optAll);
+  for (const s of cfg.services) {
+    const o = document.createElement('option');
+    o.value = s.id;
+    o.textContent = s.name;
+    sel.appendChild(o);
+  }
+  const fFrom = document.getElementById('filter-from');
+  const fTo = document.getElementById('filter-to');
+  const readJournal = () => {
+    const from = fFrom.value ? new Date(`${fFrom.value}T00:00:00`) : undefined;
+    const to = fTo.value ? new Date(`${fTo.value}T23:59:59.999`) : undefined;
+    renderJournal(journal, serviceNames, { service: sel.value || undefined, from, to });
+  };
+  sel.addEventListener('change', readJournal);
+  fFrom.addEventListener('change', readJournal);
+  fTo.addEventListener('change', readJournal);
+  readJournal();
+
+  // Отчёт за период (M6) + экспорт CSV
+  const rFrom = document.getElementById('report-from');
+  const rTo = document.getElementById('report-to');
+  const msg = document.getElementById('report-msg');
+  const btnExport = document.getElementById('btn-export-csv');
+  btnExport.disabled = true;
+  document.getElementById('btn-report').addEventListener('click', () => {
+    const v = validatePeriod(rFrom.value, rTo.value);
+    if (!v.ok) {
+      msg.textContent = `Период не задан: ${v.error}`;
+      msg.classList.add('is-error');
+      return;
+    }
+    msg.classList.remove('is-error');
+    lastReportPeriod = { from: v.from, to: v.to };
+    renderReport(journal, lastReportPeriod);
+    msg.textContent = `Отчёт за период ${rFrom.value} — ${rTo.value} сформирован.`;
+    btnExport.disabled = false;
+  });
+  btnExport.addEventListener('click', () => {
+    if (!lastReportPeriod) {
+      msg.textContent = 'Сначала сформируйте отчёт.';
+      return;
+    }
+    downloadCSV('monitor-report.csv', buildCSV(journal, lastReportPeriod, serviceNames));
+    msg.textContent = 'CSV выгружен (monitor-report.csv).';
+  });
+}
+
 /** Рисует карточки сервисов из конфигурации (статус — «не проверен»). */
 async function initDashboard() {
   const grid = document.getElementById('service-grid');
@@ -64,13 +133,22 @@ async function initDashboard() {
       card.querySelector('.service-card__name').textContent = s.name;
       grid.appendChild(card);
     }
+    bindUi(cfg);
     // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4);
-    // после каждого опроса состояние сохраняется слоем данных (день 8)
+    // слой данных сохраняет состояние; UI и уведомления обновляются (M5)
     monitor = createMonitor(cfg, {
       onTick: (results, ts) => {
         journal.applyResults(results, ts);
         saveState(journal.exportState());
         renderResults(results, ts);
+        // M5: баннер по фактическому списку недоступных
+        const downNames = results
+          .filter((r) => r.state === 'down')
+          .map((r) => serviceNames[r.id] ?? r.id);
+        notify.update(downNames);
+        // живое обновление журнала и открытого отчёта
+        renderJournal(journal, serviceNames, {});
+        if (lastReportPeriod) renderReport(journal, lastReportPeriod);
       },
     });
     monitor.start();
@@ -120,5 +198,5 @@ document.addEventListener('DOMContentLoaded', () => {
   initRouter();
   initClock();
   initDashboard();
-  // TODO (дни 6–10): опрос по расписанию, журнал, уведомления, отчёт, UI
+  // TODO (день 10): кнопки «Проверить сейчас»/«Пауза», состояния, отладка
 });

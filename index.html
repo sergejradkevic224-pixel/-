@@ -53,11 +53,11 @@
       <div class="view__toolbar">
         <h2>Журнал инцидентов</h2>
         <div class="filters">
-          <select id="filter-service" class="control" disabled title="Появится на день 10">
+          <select id="filter-service" class="control">
             <option>все сервисы</option>
           </select>
-          <input id="filter-from" class="control" type="date" disabled title="Появится на день 10">
-          <input id="filter-to" class="control" type="date" disabled title="Появится на день 10">
+          <input id="filter-from" class="control" type="date" title="с даты">
+          <input id="filter-to" class="control" type="date" title="по дату">
         </div>
       </div>
       <table class="table">
@@ -82,10 +82,10 @@
       <div class="view__toolbar">
         <h2>Отчёт за период</h2>
         <div class="filters">
-          <input id="report-from" class="control" type="date" disabled title="Появится на день 9">
-          <input id="report-to" class="control" type="date" disabled title="Появится на день 9">
-          <button id="btn-report" class="btn" disabled title="Появится на день 9">Сформировать</button>
-          <button id="btn-export-csv" class="btn" disabled title="Появится на день 9">Экспорт CSV</button>
+          <input id="report-from" class="control" type="date" title="с даты">
+          <input id="report-to" class="control" type="date" title="по дату">
+          <button id="btn-report" class="btn">Сформировать</button>
+          <button id="btn-export-csv" class="btn" disabled>Экспорт CSV</button>
         </div>
       </div>
       <div id="report-summary" class="report-summary">
@@ -93,7 +93,7 @@
         <div class="stat"><span class="stat__label">Инцидентов</span><span id="stat-incidents" class="stat__value">—</span></div>
         <div class="stat"><span class="stat__label">Доступность</span><span id="stat-uptime" class="stat__value">—</span></div>
       </div>
-      <p class="empty-state">Отчёт формируется после накопления данных (день 9).</p>
+      <p class="empty-state" id="report-msg">Выберите период и нажмите «Сформировать».</p>
     </section>
 
   </main>
