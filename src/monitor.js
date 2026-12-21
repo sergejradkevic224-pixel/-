@@ -45,7 +45,7 @@ export function createMonitor(config, { onTick, baseUrl = '' } = {}) {
   let lastResults = [];
 
   async function tick() {
-    if (inFlight) return;
+    if (inFlight) return lastResults; // защита от наложения
     inFlight = true;
     try {
       const opts = { timeoutSec: config.timeoutSec, baseUrl };
@@ -54,6 +54,7 @@ export function createMonitor(config, { onTick, baseUrl = '' } = {}) {
       );
       lastResults = results;
       if (onTick) onTick(results, new Date());
+      return results;
     } finally {
       inFlight = false;
     }

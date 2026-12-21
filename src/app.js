@@ -15,6 +15,8 @@ import {
 let monitor = null;
 let serviceNames = {};   // id → имя для журнала/отчёта
 let lastReportPeriod = null;
+let currentJournalFilter = {}; // текущие фильтры журнала (DEF-001, день 10)
+let paused = false;
 
 const notify = createNotify();
 /** Ядро: журнал инцидентов и история проверок (дни 7–8). */
@@ -80,7 +82,8 @@ function bindUi(cfg) {
   const readJournal = () => {
     const from = fFrom.value ? new Date(`${fFrom.value}T00:00:00`) : undefined;
     const to = fTo.value ? new Date(`${fTo.value}T23:59:59.999`) : undefined;
-    renderJournal(journal, serviceNames, { service: sel.value || undefined, from, to });
+    currentJournalFilter = { service: sel.value || undefined, from, to };
+    renderJournal(journal, serviceNames, currentJournalFilter);
   };
   sel.addEventListener('change', readJournal);
   fFrom.addEventListener('change', readJournal);
@@ -114,6 +117,35 @@ function bindUi(cfg) {
     downloadCSV('monitor-report.csv', buildCSV(journal, lastReportPeriod, serviceNames));
     msg.textContent = 'CSV выгружен (monitor-report.csv).';
   });
+
+  // S1/S2 (день 10): ручной опрос и пауза мониторинга
+  const btnCheck = document.getElementById('btn-check-now');
+  const btnPause = document.getElementById('btn-pause');
+  btnCheck.disabled = false;
+  btnPause.disabled = false;
+  btnCheck.addEventListener('click', async () => {
+    btnCheck.disabled = true;
+    btnCheck.textContent = 'Проверка…';
+    try {
+      await monitor?.checkNow();
+    } finally {
+      btnCheck.textContent = 'Проверить сейчас';
+      btnCheck.disabled = false;
+    }
+  });
+  btnPause.addEventListener('click', () => {
+    const lastEl = document.getElementById('last-check');
+    if (!paused) {
+      monitor?.stop();
+      paused = true;
+      btnPause.textContent = '▶ Продолжить';
+      lastEl.textContent = 'мониторинг на паузе';
+    } else {
+      paused = false;
+      btnPause.textContent = '⏸ Пауза';
+      monitor?.start(); // первый опрос сразу + интервал
+    }
+  });
 }
 
 /** Рисует карточки сервисов из конфигурации (статус — «не проверен»). */
@@ -134,6 +166,11 @@ async function initDashboard() {
       grid.appendChild(card);
     }
     bindUi(cfg);
+    // DEF-002: восстановленные инциденты показываем сразу, не дожидаясь
+    // первого опроса (открытые down в баннере)
+    notify.update(cfg.services
+      .filter((s) => journal.getState(s.id) === 'down')
+      .map((s) => s.name));
     // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4);
     // слой данных сохраняет состояние; UI и уведомления обновляются (M5)
     monitor = createMonitor(cfg, {
@@ -146,19 +183,25 @@ async function initDashboard() {
           .filter((r) => r.state === 'down')
           .map((r) => serviceNames[r.id] ?? r.id);
         notify.update(downNames);
-        // живое обновление журнала и открытого отчёта
-        renderJournal(journal, serviceNames, {});
+        // живое обновление журнала (с учётом фильтров, DEF-001) и отчёта
+        renderJournal(journal, serviceNames, currentJournalFilter);
         if (lastReportPeriod) renderReport(journal, lastReportPeriod);
       },
     });
     monitor.start();
   } catch (e) {
-    // N6: ошибка конфигурации не роняет страницу
+    // N6: ошибка конфигурации не роняет страницу + состояние «ошибка»
+    // с возможностью повторить загрузку (день 10)
     grid.innerHTML = '';
     const p = document.createElement('p');
     p.className = 'empty-state';
     p.textContent = `Ошибка конфигурации: ${e.message}`;
     grid.appendChild(p);
+    const retry = document.createElement('button');
+    retry.className = 'btn';
+    retry.textContent = 'Повторить загрузку';
+    retry.addEventListener('click', () => initDashboard());
+    grid.appendChild(retry);
   }
 }
 
