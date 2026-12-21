@@ -10,6 +10,7 @@ import { loadState, saveState } from './storage.js';
 import { createNotify } from './notify.js';
 import {
   renderJournal, renderReport, validatePeriod, buildCSV, downloadCSV,
+  renderResults, initClock, dayStart, dayEnd,
 } from './ui.js';
 
 let monitor = null;
@@ -17,6 +18,17 @@ let serviceNames = {};   // id → имя для журнала/отчёта
 let lastReportPeriod = null;
 let currentJournalFilter = {}; // текущие фильтры журнала (DEF-001, день 10)
 let paused = false;
+/** Перерисовка журнала по требованию (смена вкладки); назначается в bindUi. */
+let refreshJournal = () => {};
+
+/** Имя сервиса по id (DRY: бейджи, баннер, журнал, CSV). */
+const nameOf = (id) => serviceNames[id] ?? id;
+/** Имена недоступных из результатов опроса (M5). */
+const downNamesFromResults = (results) =>
+  results.filter((r) => r.state === 'down').map((r) => nameOf(r.id));
+/** Имена недоступных из состояния ядра (восстановление, DEF-002). */
+const downNamesFromJournal = (services) =>
+  services.filter((s) => journal.getState(s.id) === 'down').map((s) => nameOf(s.id));
 
 const notify = createNotify();
 /** Ядро: журнал инцидентов и история проверок (дни 7–8). */
@@ -32,32 +44,6 @@ if (savedState) {
   const rep = journal.restoreState(savedState);
   console.info(`[storage] восстановлено: инцидентов ${rep.incidents}, ` +
     `проверок ${rep.checks}, пропущено ${rep.skipped}`);
-}
-
-/** Отрисовка результатов опроса: карточки, время, сводная пилюля (M3). */
-function renderResults(results, ts) {
-  const timeStr = ts.toLocaleTimeString('ru-RU');
-  for (const r of results) {
-    const card = document.querySelector(`.service-card[data-id="${r.id}"]`);
-    if (!card) continue;
-    card.classList.remove('service-card--up', 'service-card--down', 'service-card--unknown');
-    card.classList.add(`service-card--${r.state}`);
-    card.querySelector('.service-card__status').textContent =
-      r.state === 'up' ? 'доступен' : `недоступен · ${r.detail}`;
-    card.querySelector('.service-card__time').textContent = `проверено: ${timeStr}`;
-  }
-  document.getElementById('last-check').textContent = `последняя проверка: ${timeStr}`;
-
-  const downs = results.filter((r) => r.state === 'down').length;
-  const pill = document.getElementById('overall-status');
-  pill.classList.remove('pill--up', 'pill--down', 'pill--unknown');
-  if (downs === 0) {
-    pill.classList.add('pill--up');
-    pill.textContent = 'все доступны';
-  } else {
-    pill.classList.add('pill--down');
-    pill.textContent = `недоступно: ${downs}`;
-  }
 }
 
 /** Привязка UI-форм к ядру (день 9): фильтры журнала, отчёт, CSV. */
@@ -80,14 +66,17 @@ function bindUi(cfg) {
   const fFrom = document.getElementById('filter-from');
   const fTo = document.getElementById('filter-to');
   const readJournal = () => {
-    const from = fFrom.value ? new Date(`${fFrom.value}T00:00:00`) : undefined;
-    const to = fTo.value ? new Date(`${fTo.value}T23:59:59.999`) : undefined;
-    currentJournalFilter = { service: sel.value || undefined, from, to };
+    currentJournalFilter = {
+      service: sel.value || undefined,
+      from: dayStart(fFrom.value),
+      to: dayEnd(fTo.value),
+    };
     renderJournal(journal, serviceNames, currentJournalFilter);
   };
   sel.addEventListener('change', readJournal);
   fFrom.addEventListener('change', readJournal);
   fTo.addEventListener('change', readJournal);
+  refreshJournal = readJournal;
   readJournal();
 
   // Отчёт за период (M6) + экспорт CSV
@@ -168,24 +157,23 @@ async function initDashboard() {
     bindUi(cfg);
     // DEF-002: восстановленные инциденты показываем сразу, не дожидаясь
     // первого опроса (открытые down в баннере)
-    notify.update(cfg.services
-      .filter((s) => journal.getState(s.id) === 'down')
-      .map((s) => s.name));
+    notify.update(downNamesFromJournal(cfg.services));
     // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4);
-    // слой данных сохраняет состояние; UI и уведомления обновляются (M5)
+    // слой данных сохраняет состояние; UI и уведомления обновляются (M5).
+    // Оптимизация (день 15): DOM скрытых вкладок не трогаем —
+    // обновление происходит при переключении (showView → refresh).
     monitor = createMonitor(cfg, {
       onTick: (results, ts) => {
         journal.applyResults(results, ts);
         saveState(journal.exportState());
         renderResults(results, ts);
-        // M5: баннер по фактическому списку недоступных
-        const downNames = results
-          .filter((r) => r.state === 'down')
-          .map((r) => serviceNames[r.id] ?? r.id);
-        notify.update(downNames);
-        // живое обновление журнала (с учётом фильтров, DEF-001) и отчёта
-        renderJournal(journal, serviceNames, currentJournalFilter);
-        if (lastReportPeriod) renderReport(journal, lastReportPeriod);
+        notify.update(downNamesFromResults(results)); // M5
+        if (!document.getElementById('view-journal').hidden) {
+          renderJournal(journal, serviceNames, currentJournalFilter);
+        }
+        if (lastReportPeriod && !document.getElementById('view-report').hidden) {
+          renderReport(journal, lastReportPeriod);
+        }
       },
     });
     monitor.start();
@@ -218,6 +206,9 @@ function showView(name) {
   document.querySelectorAll('.tabs__tab').forEach((tab) => {
     tab.classList.toggle('is-active', tab.dataset.view === name);
   });
+  // вкладка открыта после паузы обновлений (день 15) — догоняем данные
+  if (name === 'journal') refreshJournal();
+  if (name === 'report' && lastReportPeriod) renderReport(journal, lastReportPeriod);
 }
 
 function currentViewFromHash() {
@@ -230,16 +221,8 @@ function initRouter() {
   showView(currentViewFromHash());
 }
 
-function initClock() {
-  const el = document.getElementById('clock');
-  const tick = () => { el.textContent = new Date().toLocaleString('ru-RU'); };
-  tick();
-  setInterval(tick, 1000);
-}
-
 document.addEventListener('DOMContentLoaded', () => {
   initRouter();
   initClock();
   initDashboard();
-  // TODO (день 10): кнопки «Проверить сейчас»/«Пауза», состояния, отладка
 });

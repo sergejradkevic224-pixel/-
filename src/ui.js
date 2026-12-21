@@ -5,6 +5,10 @@
 
 const pad = (n) => String(n).padStart(2, '0');
 
+/** Границы суток для полей type=date (DRY: используются валидацией и фильтрами). */
+export const dayStart = (str) => (str ? new Date(`${str}T00:00:00`) : undefined);
+export const dayEnd = (str) => (str ? new Date(`${str}T23:59:59.999`) : undefined);
+
 export function fmtDateTime(d) {
   const x = new Date(d);
   return `${pad(x.getDate())}.${pad(x.getMonth() + 1)}.${x.getFullYear()} ` +
@@ -52,8 +56,8 @@ export function renderJournal(journal, names, { service, from, to } = {}) {
  */
 export function validatePeriod(fromStr, toStr) {
   if (!fromStr || !toStr) return { ok: false, error: 'заполните обе даты' };
-  const from = new Date(`${fromStr}T00:00:00`);
-  const to = new Date(`${toStr}T23:59:59.999`);
+  const from = dayStart(fromStr);
+  const to = dayEnd(toStr);
   if (Number.isNaN(+from) || Number.isNaN(+to)) return { ok: false, error: 'неверная дата' };
   if (+from > +to) return { ok: false, error: 'дата «от» позже даты «до»' };
   return { ok: true, from, to };
@@ -102,4 +106,41 @@ export function downloadCSV(filename, text) {
   a.download = filename;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+/**
+ * Отрисовка дашборда: карточки, время последней проверки, сводная
+ * пилюля (M3). Перенесена из app.js (SRP: view-код — в UI-слое).
+ */
+export function renderResults(results, ts) {
+  const timeStr = ts.toLocaleTimeString('ru-RU');
+  for (const r of results) {
+    const card = document.querySelector(`.service-card[data-id="${r.id}"]`);
+    if (!card) continue;
+    card.classList.remove('service-card--up', 'service-card--down', 'service-card--unknown');
+    card.classList.add(`service-card--${r.state}`);
+    card.querySelector('.service-card__status').textContent =
+      r.state === 'up' ? 'доступен' : `недоступен · ${r.detail}`;
+    card.querySelector('.service-card__time').textContent = `проверено: ${timeStr}`;
+  }
+  document.getElementById('last-check').textContent = `последняя проверка: ${timeStr}`;
+
+  const downs = results.filter((r) => r.state === 'down').length;
+  const pill = document.getElementById('overall-status');
+  pill.classList.remove('pill--up', 'pill--down', 'pill--unknown');
+  if (downs === 0) {
+    pill.classList.add('pill--up');
+    pill.textContent = 'все доступны';
+  } else {
+    pill.classList.add('pill--down');
+    pill.textContent = `недоступно: ${downs}`;
+  }
+}
+
+/** Часы в подвале (view-код, SRP — перенесены из app.js). */
+export function initClock() {
+  const el = document.getElementById('clock');
+  const tick = () => { el.textContent = new Date().toLocaleString('ru-RU'); };
+  tick();
+  setInterval(tick, 1000);
 }
