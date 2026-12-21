@@ -53,14 +53,20 @@ function createService(id) {
 
 function listenService(id) {
   const srv = svcServers[id];
+  if (srv.listening) return Promise.resolve(); // уже поднят — не ошибка (DEF-009)
   return new Promise((resolve, reject) => {
     const onError = (e) => reject(e);
     srv.once('error', onError);
-    srv.listen(SERVICES[id].port, '127.0.0.1', () => {
+    try {
+      srv.listen(SERVICES[id].port, '127.0.0.1', () => {
+        srv.off('error', onError);
+        console.log(`[svc] ${id} слушает 127.0.0.1:${SERVICES[id].port}`);
+        resolve();
+      });
+    } catch (e) {
       srv.off('error', onError);
-      console.log(`[svc] ${id} слушает 127.0.0.1:${SERVICES[id].port}`);
-      resolve();
-    });
+      reject(e);
+    }
   });
 }
 
@@ -140,9 +146,15 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if ((p === '/dev/down' || p === '/dev/up') && req.method === 'POST' && SERVICES[name]) {
-      if (p === '/dev/down') await closeService(name); else await listenService(name);
-      res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-      res.end(JSON.stringify({ name, listening: svcServers[name].listening }));
+      try {
+        if (p === '/dev/down') await closeService(name); else await listenService(name);
+        res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        res.end(JSON.stringify({ name, listening: svcServers[name].listening }));
+      } catch (e) {
+        // ошибка управления контуром не должна ронять сервер (DEF-009)
+        res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });
+        res.end(`ошибка управления сервисом: ${e.message}`);
+      }
       return;
     }
     res.writeHead(400); res.end('bad /dev request'); return;
