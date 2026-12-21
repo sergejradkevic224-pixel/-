@@ -5,8 +5,12 @@
  */
 import { loadConfig } from './config.js';
 import { createMonitor } from './monitor.js';
+import { createJournal } from './journal.js';
 
 let monitor = null;
+/** Ядро: журнал инцидентов и история проверок (день 7). */
+const journal = createJournal();
+window.__journal = journal; // доступ из консоли для ручного чек-листа
 
 /** Отрисовка результатов опроса: карточки, время, сводная пилюля (M3). */
 function renderResults(results, ts) {
@@ -51,8 +55,13 @@ async function initDashboard() {
       card.querySelector('.service-card__name').textContent = s.name;
       grid.appendChild(card);
     }
-    // M2/M3/M7: опрос по интервалу из конфигурации
-    monitor = createMonitor(cfg, { onTick: renderResults });
+    // M2/M3/M7: опрос по интервалу; ядро фиксирует переходы (M4)
+    monitor = createMonitor(cfg, {
+      onTick: (results, ts) => {
+        journal.applyResults(results, ts);
+        renderResults(results, ts);
+      },
+    });
     monitor.start();
   } catch (e) {
     // N6: ошибка конфигурации не роняет страницу
