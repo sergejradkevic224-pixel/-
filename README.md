@@ -62,8 +62,7 @@ docs/                   — документация практики по дн�
 имитация сбоя: `POST /dev/down?name=api`).
 
 **Тесты:** `npm test` — unit (без контура) · `npm run test:integration`
-— INT-01…08 (контур запущен) · `npm run test:all` — всё. CI —
-`.github/workflows/ci.yml` (GitHub Actions, каждый push).
+— INT-01…08 (контур запущен) · `npm run test:all` — всё.
 
 ## Ход практики
 
