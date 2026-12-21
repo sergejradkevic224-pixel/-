@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Мониторинг доступности сервисов</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+  <!-- Уведомление о недоступности (логика — день 8) -->
+  <div id="alert-banner" class="alert-banner" hidden role="alert"></div>
+
+  <header class="app-header">
+    <div class="app-header__brand">
+      <h1>Мониторинг доступности сервисов</h1>
+      <p class="app-header__sub">Задание №27 · тестовый контур · МБОУ Красноярская СОШ</p>
+    </div>
+    <div class="app-header__controls">
+      <span id="overall-status" class="pill pill--unknown" title="Сводный статус">не проверен</span>
+      <button id="btn-check-now" class="btn" disabled title="Появится на день 10">Проверить сейчас</button>
+      <button id="btn-pause" class="btn" disabled title="Появится на день 10">Пауза</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <a href="#/dashboard" class="tabs__tab is-active" data-view="dashboard" role="tab">Дашборд</a>
+    <a href="#/journal"   class="tabs__tab" data-view="journal"   role="tab">Журнал</a>
+    <a href="#/report"    class="tabs__tab" data-view="report"    role="tab">Отчёт</a>
+  </nav>
+
+  <main class="app-main">
+
+    <!-- Вкладка: Дашборд (день 6 — карточки статусов) -->
+    <section id="view-dashboard" class="view is-active" aria-label="Дашборд">
+      <div class="view__toolbar">
+        <h2>Текущие статусы</h2>
+        <span id="last-check" class="muted">последняя проверка: —</span>
+      </div>
+      <div id="service-grid" class="service-grid">
+        <p class="empty-state">Список сервисов загружается из <code>config.json</code>
+          (день 5). Здесь появятся карточки «доступен / недоступен».</p>
+      </div>
+      <ul class="legend">
+        <li><span class="dot dot--up"></span> доступен</li>
+        <li><span class="dot dot--down"></span> недоступен</li>
+        <li><span class="dot dot--unknown"></span> не проверен</li>
+      </ul>
+    </section>
+
+    <!-- Вкладка: Журнал (день 7 — инциденты) -->
+    <section id="view-journal" class="view" aria-label="Журнал инцидентов" hidden>
+      <div class="view__toolbar">
+        <h2>Журнал инцидентов</h2>
+        <div class="filters">
+          <select id="filter-service" class="control" disabled title="Появится на день 10">
+            <option>все сервисы</option>
+          </select>
+          <input id="filter-from" class="control" type="date" disabled title="Появится на день 10">
+          <input id="filter-to" class="control" type="date" disabled title="Появится на день 10">
+        </div>
+      </div>
+      <table class="table">
+        <thead>
+          <tr>
+            <th>Сервис</th>
+            <th>Событие</th>
+            <th>Начало</th>
+            <th>Восстановление</th>
+            <th>Длительность</th>
+          </tr>
+        </thead>
+        <tbody id="journal-body">
+          <tr><td colspan="5" class="empty-state">Инцидентов пока нет —
+            журнал заполняется с дня 7.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- Вкладка: Отчёт (день 9 — сводка и CSV) -->
+    <section id="view-report" class="view" aria-label="Отчёт" hidden>
+      <div class="view__toolbar">
+        <h2>Отчёт за период</h2>
+        <div class="filters">
+          <input id="report-from" class="control" type="date" disabled title="Появится на день 9">
+          <input id="report-to" class="control" type="date" disabled title="Появится на день 9">
+          <button id="btn-report" class="btn" disabled title="Появится на день 9">Сформировать</button>
+          <button id="btn-export-csv" class="btn" disabled title="Появится на день 9">Экспорт CSV</button>
+        </div>
+      </div>
+      <div id="report-summary" class="report-summary">
+        <div class="stat"><span class="stat__label">Проверок</span><span id="stat-checks" class="stat__value">—</span></div>
+        <div class="stat"><span class="stat__label">Инцидентов</span><span id="stat-incidents" class="stat__value">—</span></div>
+        <div class="stat"><span class="stat__label">Доступность</span><span id="stat-uptime" class="stat__value">—</span></div>
+      </div>
+      <p class="empty-state">Отчёт формируется после накопления данных (день 9).</p>
+    </section>
+
+  </main>
+
+  <footer class="app-footer">
+    Практика ПМ.01 · задание №27 · веб-модуль, без серверной части ·
+    <span id="clock">—</span>
+  </footer>
+
+  <script type="module" src="src/app.js"></script>
+</body>
+</html>
