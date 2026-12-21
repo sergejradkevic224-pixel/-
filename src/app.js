@@ -1,9 +1,38 @@
 /**
  * Мониторинг доступности сервисов — точка входа.
- * День 4: каркас, роутинг. День 5: чтение config.json, карточки сервисов.
- * Модули далее: monitor (6), journal (7), notify (8), report (9), ui (10).
+ * День 4: каркас, роутинг. День 5: config.json. День 6: опрос и статусы.
+ * Модули далее: journal (7), notify (8), report (9), ui (10).
  */
 import { loadConfig } from './config.js';
+import { createMonitor } from './monitor.js';
+
+let monitor = null;
+
+/** Отрисовка результатов опроса: карточки, время, сводная пилюля (M3). */
+function renderResults(results, ts) {
+  const timeStr = ts.toLocaleTimeString('ru-RU');
+  for (const r of results) {
+    const card = document.querySelector(`.service-card[data-id="${r.id}"]`);
+    if (!card) continue;
+    card.classList.remove('service-card--up', 'service-card--down', 'service-card--unknown');
+    card.classList.add(`service-card--${r.state}`);
+    card.querySelector('.service-card__status').textContent =
+      r.state === 'up' ? 'доступен' : `недоступен · ${r.detail}`;
+    card.querySelector('.service-card__time').textContent = `проверено: ${timeStr}`;
+  }
+  document.getElementById('last-check').textContent = `последняя проверка: ${timeStr}`;
+
+  const downs = results.filter((r) => r.state === 'down').length;
+  const pill = document.getElementById('overall-status');
+  pill.classList.remove('pill--up', 'pill--down', 'pill--unknown');
+  if (downs === 0) {
+    pill.classList.add('pill--up');
+    pill.textContent = 'все доступны';
+  } else {
+    pill.classList.add('pill--down');
+    pill.textContent = `недоступно: ${downs}`;
+  }
+}
 
 /** Рисует карточки сервисов из конфигурации (статус — «не проверен»). */
 async function initDashboard() {
@@ -22,6 +51,9 @@ async function initDashboard() {
       card.querySelector('.service-card__name').textContent = s.name;
       grid.appendChild(card);
     }
+    // M2/M3/M7: опрос по интервалу из конфигурации
+    monitor = createMonitor(cfg, { onTick: renderResults });
+    monitor.start();
   } catch (e) {
     // N6: ошибка конфигурации не роняет страницу
     grid.innerHTML = '';
